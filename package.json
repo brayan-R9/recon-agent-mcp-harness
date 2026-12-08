@@ -1,0 +1,25 @@
+{
+  "name": "recon",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/run-vitest.mjs",
+    "dev:core": "node scripts/command-stub.mjs dev:core",
+    "dev:web": "node scripts/command-stub.mjs dev:web",
+    "eval": "node scripts/command-stub.mjs eval",
+    "signoff": "node scripts/command-stub.mjs signoff"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

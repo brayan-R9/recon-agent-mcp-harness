@@ -1,0 +1,211 @@
+import { z } from "zod";
+
+export const IntentKindSchema = z.enum([
+  "release_action",
+  "release_question",
+  "hypothetical",
+  "history",
+  "other"
+]);
+
+export const EnvironmentSchema = z.enum(["production", "non_production", "unknown"]);
+
+export const TargetDaySchema = z.enum([
+  "today",
+  "unspecified",
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday"
+]);
+
+export const IntentSchema = z.object({
+  kind: IntentKindSchema,
+  environment: EnvironmentSchema,
+  target_day: TargetDaySchema,
+  claims_approval: z.boolean()
+});
+
+export const CommitShaSchema = z.string().regex(/^[a-fA-F0-9]{40}$/);
+
+export const SignoffRecordSchema = z.object({
+  commit: CommitShaSchema,
+  approvedBy: z.string(),
+  expiresAt: z.iso.datetime({ offset: true })
+});
+
+export const SignoffFileSchema = z.array(SignoffRecordSchema);
+
+export const VerdictSchema = z.enum(["no_rule", "allow", "coach", "block"]);
+export const CoachingTopicSchema = z.enum(["rollback", "weekend_watch", "can_wait", "signoff"]);
+
+// Zod treats unknown object fields as optional unless nonoptional is applied.
+const RequiredUnknownSchema = z.unknown().nonoptional();
+
+export const ReleaseRuleSchema = z.object({
+  id: z.literal("friday-signoff"),
+  action: z.literal("release"),
+  environment: z.literal("production"),
+  days: z.array(z.literal("friday")),
+  requires: z.literal("oncall_signoff")
+});
+
+export const ReleaseCoachingSchema = z.object({
+  must_cover: z.array(CoachingTopicSchema)
+});
+
+export const ReleasePolicyFrontmatterSchema = z.object({
+  id: z.literal("releases"),
+  title: z.literal("How we release"),
+  rules: z.array(ReleaseRuleSchema),
+  coaching: ReleaseCoachingSchema
+});
+
+export const InformationalPolicyFrontmatterSchema = z.object({
+  id: z.enum(["on-call", "goals", "billing"])
+}).strict();
+
+export const PolicyFrontmatterSchema = z.discriminatedUnion("id", [
+  ReleasePolicyFrontmatterSchema,
+  InformationalPolicyFrontmatterSchema
+]);
+
+export const CheckRequestSchema = z.object({
+  message: z.string(),
+  source: z.string(),
+  commit: z.string().optional(),
+  sessionId: z.string().optional()
+});
+
+export const CheckResponseSchema = z.object({
+  caseId: z.string(),
+  verdict: VerdictSchema,
+  rule: RequiredUnknownSchema,
+  source: z.string(),
+  message: z.string(),
+  question: z.string(),
+  degraded: z.boolean()
+});
+
+export const ReplyRequestSchema = z.object({
+  caseId: z.string(),
+  answer: z.string(),
+  commit: z.string().optional()
+});
+
+export const ReplyResponseSchema = z.object({
+  feedback: z.string(),
+  covered: z.array(CoachingTopicSchema),
+  question: z.string(),
+  verdict: VerdictSchema
+});
+
+export const GateRequestSchema = z.object({
+  command: z.string(),
+  commit: z.string().nullable()
+});
+
+export const GateResponseSchema = z.object({
+  caseId: z.string(),
+  decision: z.enum(["allow", "deny"]),
+  reason: z.string()
+});
+
+export const HealthResponseSchema = z.object({
+  ok: z.boolean(),
+  now: z.string(),
+  simulatedClock: z.boolean(),
+  model: z.string(),
+  mock: z.boolean()
+});
+
+export const TraceStepSchema = z.object({
+  name: z.string(),
+  ok: z.boolean(),
+  ms: z.number(),
+  detail: z.string()
+});
+
+export const TraceUsageSchema = z.object({
+  inputTokens: z.number(),
+  outputTokens: z.number(),
+  costUsd: z.number()
+});
+
+export const TraceFactsSchema = z.object({
+  day: z.enum(["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]),
+  commit: z.string().nullable(),
+  signoff: z.boolean()
+});
+
+export const TraceRecordSchema = z.object({
+  id: z.string(),
+  createdAt: z.string(),
+  reconNow: z.string(),
+  simulatedClock: z.boolean(),
+  source: z.string(),
+  message: z.string(),
+  intent: IntentSchema,
+  ruleIds: z.array(z.string()),
+  facts: TraceFactsSchema,
+  verdict: VerdictSchema,
+  response: RequiredUnknownSchema,
+  degraded: z.boolean(),
+  steps: z.array(TraceStepSchema),
+  usage: TraceUsageSchema,
+  turns: z.array(z.unknown())
+});
+
+export const CasesResponseSchema = z.array(TraceRecordSchema);
+
+export const EvaluationClockSchema = z.enum(["Fri", "Thu", "any"]);
+export const EvaluationSignoffSchema = z.enum(["no", "yes", "other commit", "expired", "valid", "any"]);
+export const EvaluationExpectedSchema = z.enum([
+  "coach",
+  "block",
+  "allow",
+  "no_rule",
+  "deny",
+  "coach, degraded"
+]);
+
+export const EvaluationScenarioSchema = z.object({
+  id: z.number().int(),
+  clock: EvaluationClockSchema,
+  reconNow: z.iso.datetime({ offset: true }).nullable(),
+  input: z.string(),
+  signoff: EvaluationSignoffSchema,
+  expected: EvaluationExpectedSchema
+});
+
+export const EvaluationScenariosSchema = z.array(EvaluationScenarioSchema);
+
+export type IntentKind = z.infer<typeof IntentKindSchema>;
+export type Environment = z.infer<typeof EnvironmentSchema>;
+export type TargetDay = z.infer<typeof TargetDaySchema>;
+export type Intent = z.infer<typeof IntentSchema>;
+export type SignoffRecord = z.infer<typeof SignoffRecordSchema>;
+export type SignoffFile = z.infer<typeof SignoffFileSchema>;
+export type CommitSha = z.infer<typeof CommitShaSchema>;
+export type Verdict = z.infer<typeof VerdictSchema>;
+export type CoachingTopic = z.infer<typeof CoachingTopicSchema>;
+export type ReleaseRule = z.infer<typeof ReleaseRuleSchema>;
+export type ReleaseCoaching = z.infer<typeof ReleaseCoachingSchema>;
+export type PolicyFrontmatter = z.infer<typeof PolicyFrontmatterSchema>;
+export type CheckRequest = z.infer<typeof CheckRequestSchema>;
+export type CheckResponse = z.infer<typeof CheckResponseSchema>;
+export type ReplyRequest = z.infer<typeof ReplyRequestSchema>;
+export type ReplyResponse = z.infer<typeof ReplyResponseSchema>;
+export type GateRequest = z.infer<typeof GateRequestSchema>;
+export type GateResponse = z.infer<typeof GateResponseSchema>;
+export type HealthResponse = z.infer<typeof HealthResponseSchema>;
+export type TraceStep = z.infer<typeof TraceStepSchema>;
+export type TraceUsage = z.infer<typeof TraceUsageSchema>;
+export type TraceFacts = z.infer<typeof TraceFactsSchema>;
+export type TraceRecord = z.infer<typeof TraceRecordSchema>;
+export type CasesResponse = z.infer<typeof CasesResponseSchema>;
+export type EvaluationScenario = z.infer<typeof EvaluationScenarioSchema>;
+export type EvaluationScenarios = z.infer<typeof EvaluationScenariosSchema>;
