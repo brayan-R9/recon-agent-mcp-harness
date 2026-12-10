@@ -2,5 +2,8 @@
   "name": "@recon/core",
   "version": "0.1.0",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "@recon/shared": "0.1.0"
+  }
 }

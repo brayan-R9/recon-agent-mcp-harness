@@ -8,12 +8,11 @@ const stub = fileURLToPath(new URL("./command-stub.mjs", import.meta.url));
 const messages = {
   "dev:core": "dev:core is not implemented yet; Milestone 3 adds the core service.",
   "dev:web": "dev:web is not implemented yet; Milestone 6 adds the web UI.",
-  eval: "eval is not implemented yet; Milestone 4 adds the live evaluation. No model was called.",
-  signoff: "signoff is not implemented yet; a human-only implementation comes later. No record was written."
+  eval: "eval is not implemented yet; Milestone 4 adds the live evaluation. No model was called."
 };
 
 describe("placeholder commands", () => {
-  for (const command of ["dev:core", "dev:web", "eval", "signoff"]) {
+  for (const command of ["dev:core", "dev:web", "eval"]) {
     it(`${command} reports the placeholder and exits nonzero`, () => {
       expect(packageManifest.scripts[command]).toBe(`node scripts/command-stub.mjs ${command}`);
 

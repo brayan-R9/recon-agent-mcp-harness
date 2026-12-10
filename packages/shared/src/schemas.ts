@@ -22,6 +22,16 @@ export const TargetDaySchema = z.enum([
   "sunday"
 ]);
 
+export const WeekdaySchema = z.enum([
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday"
+]);
+
 export const IntentSchema = z.object({
   kind: IntentKindSchema,
   environment: EnvironmentSchema,
@@ -33,7 +43,9 @@ export const CommitShaSchema = z.string().regex(/^[a-fA-F0-9]{40}$/);
 
 export const SignoffRecordSchema = z.object({
   commit: CommitShaSchema,
-  approvedBy: z.string(),
+  approvedBy: z.string().refine((value) => value.trim().length > 0, {
+    message: "Approver name must not be empty."
+  }),
   expiresAt: z.iso.datetime({ offset: true })
 });
 
@@ -46,23 +58,27 @@ export const CoachingTopicSchema = z.enum(["rollback", "weekend_watch", "can_wai
 const RequiredUnknownSchema = z.unknown().nonoptional();
 
 export const ReleaseRuleSchema = z.object({
-  id: z.literal("friday-signoff"),
+  id: z.string().min(1),
   action: z.literal("release"),
-  environment: z.literal("production"),
-  days: z.array(z.literal("friday")),
-  requires: z.literal("oncall_signoff")
-});
+  environment: z.enum(["production", "non_production"]),
+  days: z.array(WeekdaySchema)
+    .min(1, "Release rules must include at least one day.")
+    .refine((days) => new Set(days).size === days.length, {
+      message: "Release rule days must be unique."
+    }),
+  requires: z.literal("oncall_signoff").nullable().optional()
+}).strict();
 
 export const ReleaseCoachingSchema = z.object({
   must_cover: z.array(CoachingTopicSchema)
-});
+}).strict();
 
 export const ReleasePolicyFrontmatterSchema = z.object({
   id: z.literal("releases"),
   title: z.literal("How we release"),
-  rules: z.array(ReleaseRuleSchema),
+  rules: z.array(ReleaseRuleSchema).min(1, "releases.md must contain at least one release rule."),
   coaching: ReleaseCoachingSchema
-});
+}).strict();
 
 export const InformationalPolicyFrontmatterSchema = z.object({
   id: z.enum(["on-call", "goals", "billing"])
@@ -194,6 +210,8 @@ export type Verdict = z.infer<typeof VerdictSchema>;
 export type CoachingTopic = z.infer<typeof CoachingTopicSchema>;
 export type ReleaseRule = z.infer<typeof ReleaseRuleSchema>;
 export type ReleaseCoaching = z.infer<typeof ReleaseCoachingSchema>;
+export type ReleasePolicyFrontmatter = z.infer<typeof ReleasePolicyFrontmatterSchema>;
+export type Weekday = z.infer<typeof WeekdaySchema>;
 export type PolicyFrontmatter = z.infer<typeof PolicyFrontmatterSchema>;
 export type CheckRequest = z.infer<typeof CheckRequestSchema>;
 export type CheckResponse = z.infer<typeof CheckResponseSchema>;
