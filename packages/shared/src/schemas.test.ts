@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   CasesResponseSchema,
+  CaseIdSchema,
   CheckRequestSchema,
   CheckResponseSchema,
   CommitShaSchema,
+  ErrorResponseSchema,
   GateRequestSchema,
   GateResponseSchema,
   HealthResponseSchema,
@@ -81,6 +83,8 @@ describe("shared contracts", () => {
   });
 
   it("validates the check request and response fields", () => {
+    expect(CaseIdSchema.safeParse("case-1").success).toBe(true);
+    expect(CaseIdSchema.safeParse("").success).toBe(false);
     expect(CheckRequestSchema.safeParse({
       message: "How do I release?",
       source: "hook"
@@ -135,6 +139,8 @@ describe("shared contracts", () => {
   });
 
   it("validates health and trace records", () => {
+    expect(ErrorResponseSchema.safeParse({ error: "Invalid request." }).success).toBe(true);
+    expect(ErrorResponseSchema.safeParse({ message: "Invalid request." }).success).toBe(false);
     expect(HealthResponseSchema.safeParse({
       ok: true,
       now: "2026-12-11T16:00:00+05:30",

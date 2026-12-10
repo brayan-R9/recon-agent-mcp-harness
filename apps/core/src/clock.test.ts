@@ -2,11 +2,30 @@ import { describe, expect, it } from "vitest";
 import { readReconClock } from "./clock.js";
 
 describe("Recon clock configuration", () => {
-  it("parses an offset-bearing simulated clock and defaults the timezone only when unset", () => {
-    const clock = readReconClock({ RECON_NOW: "2026-12-11T16:00:00+05:30" });
-    expect(clock.now.toISOString()).toBe("2026-12-11T10:30:00.000Z");
+  it("uses one fixed configured timestamp without consulting the live clock", () => {
+    let calls = 0;
+    const clock = readReconClock(
+      { RECON_NOW: "2026-12-11T16:00:00+05:30" },
+      () => {
+        calls += 1;
+        return new Date("2027-01-01T00:00:00Z");
+      }
+    );
+
+    expect(clock.now().toISOString()).toBe("2026-12-11T10:30:00.000Z");
+    expect(clock.now().toISOString()).toBe("2026-12-11T10:30:00.000Z");
+    expect(calls).toBe(0);
     expect(clock.timeZone).toBe("Asia/Kolkata");
     expect(clock.simulated).toBe(true);
+  });
+
+  it("uses the injected live clock on each request when RECON_NOW is unset", () => {
+    const instants = ["2026-12-10T12:00:00Z", "2026-12-11T12:00:00Z"];
+    const clock = readReconClock({}, () => new Date(instants.shift() ?? "2026-12-12T12:00:00Z"));
+
+    expect(clock.now().toISOString()).toBe("2026-12-10T12:00:00.000Z");
+    expect(clock.now().toISOString()).toBe("2026-12-11T12:00:00.000Z");
+    expect(clock.simulated).toBe(false);
   });
 
   it("rejects RECON_NOW without an explicit UTC offset", () => {

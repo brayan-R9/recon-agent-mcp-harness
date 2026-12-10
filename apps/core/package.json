@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@recon/shared": "0.1.0"
+    "@recon/shared": "0.1.0",
+    "hono": "^4.13.24"
   }
 }

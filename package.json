@@ -13,7 +13,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node scripts/run-vitest.mjs",
-    "dev:core": "node scripts/command-stub.mjs dev:core",
+    "dev:core": "node --import tsx apps/core/src/server.ts",
     "dev:web": "node scripts/command-stub.mjs dev:web",
     "eval": "node scripts/command-stub.mjs eval",
     "signoff": "node --import tsx scripts/signoff.ts"

@@ -7,21 +7,34 @@ const ReconNowSchema = z.iso.datetime({ offset: true });
 const ReconTimeZoneSchema = z.string().min(1);
 
 export interface ReconClock {
-  now: Date;
+  now: () => Date;
   timeZone: string;
   simulated: boolean;
 }
 
-export function readReconClock(environment: ReconEnvironment = process.env): ReconClock {
+export type SystemClock = () => Date;
+
+export function readReconClock(
+  environment: ReconEnvironment = process.env,
+  systemNow: SystemClock = () => new Date()
+): ReconClock {
   const rawNow = environment.RECON_NOW;
-  const now = rawNow === undefined ? new Date() : parseReconNow(rawNow);
+  const fixedNow = rawNow === undefined ? null : parseReconNow(rawNow);
   const rawTimeZone = environment.RECON_TZ;
   const timeZone = rawTimeZone === undefined
     ? DEFAULT_RECON_TIME_ZONE
     : parseReconTimeZone(rawTimeZone);
 
   validateTimeZone(timeZone);
-  return { now, timeZone, simulated: rawNow !== undefined };
+  return {
+    now: () => {
+      const now = fixedNow === null ? systemNow() : new Date(fixedNow.getTime());
+      if (!Number.isFinite(now.getTime())) throw new Error("Recon clock must return a valid date.");
+      return now;
+    },
+    timeZone,
+    simulated: rawNow !== undefined
+  };
 }
 
 export function parseReconNow(value: string): Date {

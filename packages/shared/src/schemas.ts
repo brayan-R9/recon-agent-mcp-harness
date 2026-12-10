@@ -52,6 +52,7 @@ export const SignoffRecordSchema = z.object({
 export const SignoffFileSchema = z.array(SignoffRecordSchema);
 
 export const VerdictSchema = z.enum(["no_rule", "allow", "coach", "block"]);
+export const CaseIdSchema = z.string().min(1);
 export const CoachingTopicSchema = z.enum(["rollback", "weekend_watch", "can_wait", "signoff"]);
 
 // Zod treats unknown object fields as optional unless nonoptional is applied.
@@ -97,7 +98,7 @@ export const CheckRequestSchema = z.object({
 });
 
 export const CheckResponseSchema = z.object({
-  caseId: z.string(),
+  caseId: CaseIdSchema,
   verdict: VerdictSchema,
   rule: RequiredUnknownSchema,
   source: z.string(),
@@ -107,7 +108,7 @@ export const CheckResponseSchema = z.object({
 });
 
 export const ReplyRequestSchema = z.object({
-  caseId: z.string(),
+  caseId: CaseIdSchema,
   answer: z.string(),
   commit: z.string().optional()
 });
@@ -125,7 +126,7 @@ export const GateRequestSchema = z.object({
 });
 
 export const GateResponseSchema = z.object({
-  caseId: z.string(),
+  caseId: CaseIdSchema,
   decision: z.enum(["allow", "deny"]),
   reason: z.string()
 });
@@ -137,6 +138,8 @@ export const HealthResponseSchema = z.object({
   model: z.string(),
   mock: z.boolean()
 });
+
+export const ErrorResponseSchema = z.object({ error: z.string().min(1) }).strict();
 
 export const TraceStepSchema = z.object({
   name: z.string(),
@@ -158,7 +161,7 @@ export const TraceFactsSchema = z.object({
 });
 
 export const TraceRecordSchema = z.object({
-  id: z.string(),
+  id: CaseIdSchema,
   createdAt: z.string(),
   reconNow: z.string(),
   simulatedClock: z.boolean(),
@@ -220,6 +223,7 @@ export type ReplyResponse = z.infer<typeof ReplyResponseSchema>;
 export type GateRequest = z.infer<typeof GateRequestSchema>;
 export type GateResponse = z.infer<typeof GateResponseSchema>;
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
+export type ErrorResponse = z.infer<typeof ErrorResponseSchema>;
 export type TraceStep = z.infer<typeof TraceStepSchema>;
 export type TraceUsage = z.infer<typeof TraceUsageSchema>;
 export type TraceFacts = z.infer<typeof TraceFactsSchema>;

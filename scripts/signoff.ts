@@ -23,7 +23,7 @@ export async function main(
 ): Promise<SignoffRecord> {
   const input = parseArguments(args);
   const clock = readReconClock(environment);
-  const expiresAt = new Date(clock.now.getTime() + input.hours * 60 * 60 * 1000).toISOString();
+  const expiresAt = new Date(clock.now().getTime() + input.hours * 60 * 60 * 1000).toISOString();
   const newRecord = SignoffRecordSchema.parse({
     commit: input.commit,
     approvedBy: input.approvedBy,
