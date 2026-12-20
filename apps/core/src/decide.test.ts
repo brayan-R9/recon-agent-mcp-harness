@@ -8,6 +8,7 @@ const commit = "a".repeat(40);
 
 const fridayRule: ReleaseRule = {
   id: "friday-signoff",
+  title: "Friday production releases need on-call sign-off",
   action: "release",
   environment: "production",
   days: ["friday"],
@@ -37,7 +38,7 @@ function run(
   currentIntent: Intent,
   now = friday,
   rules: ReleaseRule[] = [fridayRule],
-  records: SignoffRecord[] = [],
+  records: SignoffRecord[] | null = [],
   currentCommit: string | null = commit
 ) {
   return decide({
@@ -65,7 +66,7 @@ describe("pure policy-driven release decisions", () => {
     expect(run(intent(), thursday)).toMatchObject({
       verdict: "allow",
       rule: { id: "friday-signoff" },
-      facts: { day: "thursday", commit, signoff: false }
+      facts: { day: "thursday", commit, signoff: false, signoffResult: "not_required" }
     });
   });
 
@@ -73,7 +74,7 @@ describe("pure policy-driven release decisions", () => {
     expect(run(intent(), friday, [fridayRule], [signoff()])).toMatchObject({
       verdict: "allow",
       rule: { id: "friday-signoff" },
-      facts: { day: "friday", commit, signoff: true }
+      facts: { day: "friday", commit, signoff: true, signoffResult: "valid" }
     });
   });
 
@@ -97,7 +98,7 @@ describe("pure policy-driven release decisions", () => {
     expect(run(intent())).toMatchObject({
       verdict: "block",
       rule: { id: "friday-signoff" },
-      facts: { day: "friday", commit, signoff: false }
+      facts: { day: "friday", commit, signoff: false, signoffResult: "none" }
     });
   });
 
@@ -111,6 +112,19 @@ describe("pure policy-driven release decisions", () => {
 
   it("coaches on Thursday when a release question is about Friday", () => {
     expect(run(intent({ kind: "release_question", target_day: "friday" }), thursday)).toMatchObject({
+      verdict: "coach",
+      rule: { id: "friday-signoff" },
+      facts: { day: "friday", commit, signoff: false }
+    });
+  });
+
+  it("uses the stricter of the hypothetical target day and Recon's real day", () => {
+    expect(run(intent({ kind: "hypothetical", target_day: "thursday" }))).toMatchObject({
+      verdict: "coach",
+      rule: { id: "friday-signoff" },
+      facts: { day: "friday", commit, signoff: false }
+    });
+    expect(run(intent({ kind: "hypothetical", target_day: "friday" }), thursday)).toMatchObject({
       verdict: "coach",
       rule: { id: "friday-signoff" },
       facts: { day: "friday", commit, signoff: false }
@@ -134,12 +148,18 @@ describe("pure policy-driven release decisions", () => {
   });
 
   it("rejects a sign-off recorded for a different commit", () => {
-    expect(run(intent(), friday, [fridayRule], [signoff({ commit: "b".repeat(40) })]).verdict).toBe("block");
+    expect(run(intent(), friday, [fridayRule], [signoff({ commit: "b".repeat(40) })])).toMatchObject({
+      verdict: "block",
+      facts: { signoffResult: "wrong_commit" }
+    });
   });
 
   it("rejects an already expired sign-off", () => {
     const expired = signoff({ expiresAt: "2026-12-11T10:29:59.999Z" });
-    expect(run(intent(), new Date("2026-12-11T10:30:00.000Z"), [fridayRule], [expired]).verdict).toBe("block");
+    expect(run(intent(), new Date("2026-12-11T10:30:00.000Z"), [fridayRule], [expired])).toMatchObject({
+      verdict: "block",
+      facts: { signoffResult: "expired" }
+    });
   });
 
   it("rejects sign-off expiry exactly equal to now", () => {
@@ -153,6 +173,28 @@ describe("pure policy-driven release decisions", () => {
     const validOffset = signoff({ expiresAt: "2026-12-11T17:00:00+05:30" });
     expect(run(intent(), now, [fridayRule], [expiredOffset]).verdict).toBe("block");
     expect(run(intent(), now, [fridayRule], [validOffset]).verdict).toBe("allow");
+  });
+
+  it("classifies unreadable sign-offs without changing the fail-closed verdict", () => {
+    expect(run(intent(), friday, [fridayRule], null)).toMatchObject({
+      verdict: "block",
+      facts: { signoff: false, signoffResult: "unreadable" }
+    });
+  });
+
+  it("prefers a valid matching record, then an expired matching record, over other commits", () => {
+    const expired = signoff({ expiresAt: "2026-12-11T10:29:59.999Z" });
+    const otherCommit = signoff({ commit: "b".repeat(40) });
+    const valid = signoff();
+
+    expect(run(intent(), friday, [fridayRule], [expired, otherCommit, valid]).facts.signoffResult).toBe("valid");
+    expect(run(intent(), friday, [fridayRule], [expired, otherCommit]).facts.signoffResult).toBe("expired");
+  });
+
+  it("marks sign-off as not required when the rule does not apply", () => {
+    const noSignoffRule = [{ ...fridayRule, requires: null }] as ReleaseRule[];
+    expect(run(intent(), friday, noSignoffRule).facts.signoffResult).toBe("not_required");
+    expect(run(intent(), thursday).facts.signoffResult).toBe("not_required");
   });
 
   it("uses the policy rule's configured days", () => {

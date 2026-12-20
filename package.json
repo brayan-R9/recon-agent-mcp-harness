@@ -4,18 +4,19 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.9.0"
   },
   "workspaces": [
     "packages/*",
     "apps/*"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "test": "node scripts/run-vitest.mjs",
-    "dev:core": "node --import tsx apps/core/src/server.ts",
-    "dev:web": "node scripts/command-stub.mjs dev:web",
-    "eval": "node scripts/command-stub.mjs eval",
+    "typecheck": "RECON_MOCK_LLM=1 tsc --noEmit && npm run typecheck --workspace=@recon/web",
+    "test": "RECON_MOCK_LLM=1 node scripts/run-vitest.mjs",
+    "dev:core": "node --env-file-if-exists=\"${RECON_HOME:-$HOME/.recon}/.env\" --import tsx apps/core/src/server.ts",
+    "dev:web": "npm run dev --workspace=@recon/web",
+    "start:web": "npm run start --workspace=@recon/web",
+    "eval": "node --env-file=\"${RECON_HOME:-$HOME/.recon}/.env\" --import tsx evals/run.ts",
     "signoff": "node --import tsx scripts/signoff.ts"
   },
   "devDependencies": {

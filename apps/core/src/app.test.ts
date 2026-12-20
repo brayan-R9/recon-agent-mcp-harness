@@ -1,17 +1,19 @@
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   EvaluationScenariosSchema,
+  CaseViewSchema,
+  CasesResponseSchema,
   GateResponseSchema,
   HealthResponseSchema,
   ReplyResponseSchema,
   TraceRecordSchema
 } from "@recon/shared";
 import { createCoreApp } from "./app.js";
+import { appendTrace } from "./trace.js";
 
 const FRIDAY = "2026-12-11T16:00:00+05:30";
 const TIME_ZONE = "Asia/Kolkata";
@@ -59,21 +61,14 @@ async function readGateTrace(
 ) {
   const response = await app.request(`/cases/${encodeURIComponent(caseId)}`);
   expect(response.status).toBe(200);
-  return TraceRecordSchema.parse(await response.json());
+  return CaseViewSchema.parse(await response.json());
 }
 
-async function readImplementationSources(directory: string): Promise<string[]> {
-  const entries = await readdir(directory, { withFileTypes: true });
-  const contents: string[] = [];
-  for (const entry of entries) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      contents.push(...await readImplementationSources(path));
-    } else if (entry.isFile() && /\.(?:ts|mjs)$/.test(entry.name) && !entry.name.endsWith(".test.ts")) {
-      contents.push(await readFile(path, "utf8"));
-    }
-  }
-  return contents;
+async function readLastTraceFromDisk(home: string) {
+  const content = await readFile(join(home, "traces.jsonl"), "utf8");
+  const lastLine = content.trim().split("\n").at(-1);
+  if (!lastLine) throw new Error("No trace was written.");
+  return TraceRecordSchema.parse(JSON.parse(lastLine) as unknown);
 }
 
 describe("core HTTP API with the deterministic test double", () => {
@@ -215,9 +210,91 @@ describe("core HTTP API with the deterministic test double", () => {
     expect(health).toMatchObject({ ok: true, mock: true, simulatedClock: true });
     const casesResponse = await app.request("/cases");
     expect(casesResponse.status).toBe(200);
-    expect(await casesResponse.json()).toHaveLength(1);
+    const cases = CasesResponseSchema.parse(await casesResponse.json());
+    expect(cases).toHaveLength(1);
+    expect(cases[0]).toMatchObject({
+      id: caseId,
+      rule: {
+        title: "Friday production releases need on-call sign-off",
+        days: ["friday"],
+        environment: "production",
+        requires: "oncall_signoff"
+      },
+      policySource: {
+        pageId: "releases",
+        title: "How we release",
+        sentence: "On Fridays, get a sign-off from the on-call engineer before merging."
+      }
+    });
     expect((await readGateTrace(app, caseId)).id).toBe(caseId);
     expect((await app.request("/cases/missing-case")).status).toBe(404);
+  });
+
+  it("returns null rule enrichment for an unknown recorded rule ID", async () => {
+    const home = await newHome();
+    const app = await createCoreApp({ environment: testEnvironment(home) });
+    await appendTrace({
+      id: "unknown-rule-case",
+      createdAt: FRIDAY,
+      reconNow: FRIDAY,
+      simulatedClock: true,
+      source: "api-test",
+      message: "A historical case",
+      ruleIds: ["removed-rule"],
+      facts: { day: "friday", commit: null, signoff: false },
+      verdict: "block",
+      degraded: false,
+      steps: [],
+      usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
+      turns: []
+    }, home);
+
+    const list = CasesResponseSchema.parse(await (await app.request("/cases")).json());
+    expect(list[0]).toMatchObject({
+      ruleIds: ["removed-rule"],
+      rule: null,
+      policySource: null
+    });
+    expect(list[0]).not.toHaveProperty("intent");
+    expect(list[0]).not.toHaveProperty("response");
+    expect((await readGateTrace(app, "unknown-rule-case")).policySource).toBeNull();
+  });
+
+  it("reuses one open coaching case in the same prompt session until coaching closes", async () => {
+    const home = await newHome();
+    const app = await createCoreApp({ environment: testEnvironment(home) });
+    const first = await postJson(app, "/check", {
+      message: "How do I release on a Friday?",
+      source: "user-prompt",
+      sessionId: "codex-session-1"
+    });
+    const initial = await first.json() as { caseId: string; verdict: string };
+    expect(initial.verdict).toBe("coach");
+
+    const continuation = await postJson(app, "/check", {
+      message: "What about rollback?",
+      source: "user-prompt",
+      sessionId: "codex-session-1"
+    });
+    const reused = await continuation.json() as { caseId: string; verdict: string };
+    expect(reused.caseId).toBe(initial.caseId);
+    expect(reused.verdict).toBe("coach");
+    expect(await (await app.request("/cases")).json()).toHaveLength(1);
+    expect((await readGateTrace(app, initial.caseId)).sessionId).toBe("codex-session-1");
+
+    await postJson(app, "/reply", {
+      caseId: initial.caseId,
+      answer: "We can wait until Monday. Restore is the rollback plan. Priya will watch on-call over the weekend."
+    });
+    const afterReply = await postJson(app, "/check", {
+      message: "Thanks.",
+      source: "user-prompt",
+      sessionId: "codex-session-1"
+    });
+    const fresh = await afterReply.json() as { caseId: string; verdict: string };
+    expect(fresh.caseId).not.toBe(initial.caseId);
+    expect(fresh.verdict).toBe("no_rule");
+    expect(await (await app.request("/cases")).json()).toHaveLength(2);
   });
 
   it.each([
@@ -248,6 +325,10 @@ describe("core HTTP API with the deterministic test double", () => {
     const record = await readGateTrace(app, result.caseId);
     expect(record.id).toBe(result.caseId);
     expect(record.response).toMatchObject({ decision: expected });
+    expect(record.modelCalls).toEqual([]);
+    expect(record.facts.signoffResult).toBe(
+      id === 14 ? "wrong_commit" : id === 15 ? "expired" : id === 16 ? "valid" : "none"
+    );
   });
 
   it.each([
@@ -281,6 +362,7 @@ describe("core HTTP API with the deterministic test double", () => {
     });
     const signoffGate = GateResponseSchema.parse(await signoffResponse.json());
     expect(signoffGate.decision).toBe("deny");
+    expect((await readGateTrace(appWithBadSignoffs, signoffGate.caseId)).facts.signoffResult).toBe("unreadable");
     expect((await readGateTrace(appWithBadSignoffs, signoffGate.caseId)).degraded).toBe(true);
 
     const policyHome = await newHome();
@@ -294,7 +376,23 @@ describe("core HTTP API with the deterministic test double", () => {
     });
     const policyGate = GateResponseSchema.parse(await policyResponse.json());
     expect(policyGate.decision).toBe("deny");
-    expect((await readGateTrace(appWithBadPolicy, policyGate.caseId)).degraded).toBe(true);
+    expect((await readLastTraceFromDisk(policyHome)).degraded).toBe(true);
+  });
+
+  it("records not_required for a Thursday case", async () => {
+    const home = await newHome();
+    const app = await createCoreApp({
+      environment: testEnvironment(home, "2026-12-10T16:00:00+05:30")
+    });
+    const response = await postJson(app, "/check", {
+      message: "Push this to production now",
+      source: "api-test",
+      commit: COMMIT
+    });
+    const result = await response.json() as { caseId: string; verdict: string };
+    const record = await readGateTrace(app, result.caseId);
+    expect(result.verdict).toBe("allow");
+    expect(record.facts.signoffResult).toBe("not_required");
   });
 
   it("caps reply turns at three and keeps the original verdict", async () => {
@@ -320,23 +418,13 @@ describe("core HTTP API with the deterministic test double", () => {
     expect(record.verdict).toBe(checked.verdict);
   });
 
-  it("does not use the test double when mock mode is off and never adds CORS headers", async () => {
+  it("fails startup in live mode when the API key is missing", async () => {
     const home = await newHome();
-    const app = await createCoreApp({ environment: testEnvironment(home, FRIDAY, "0") });
-    const check = await postJson(app, "/check", {
-      message: "How do I release on a Friday?",
-      source: "api-test"
-    });
-    expect(check.status).toBe(503);
-    const reply = await postJson(app, "/reply", { caseId: "missing", answer: "Yes." });
-    expect(reply.status).toBe(503);
-    const health = await app.request("/health");
-    expect(health.headers.has("access-control-allow-origin")).toBe(false);
-
-    const sources = (await readImplementationSources(fileURLToPath(new URL(".", import.meta.url)))).join("\n");
-    const modelPackage = ["open", "ai"].join("");
-    const importPattern = new RegExp(`(?:from\\s*|import\\s*)["']${modelPackage}(?:/|["'])`, "i");
-    expect(sources).not.toMatch(importPattern);
+    await expect(createCoreApp({ environment: testEnvironment(home, FRIDAY, "0") }))
+      .rejects.toThrow("OPENAI_API_KEY is required in live mode");
+    const unsetMock = { ...testEnvironment(home, FRIDAY), RECON_MOCK_LLM: undefined };
+    await expect(createCoreApp({ environment: unsetMock }))
+      .rejects.toThrow("OPENAI_API_KEY is required in live mode");
     expect(await readFile(new URL("./gate.ts", import.meta.url), "utf8")).not.toContain("mock-model");
   });
 

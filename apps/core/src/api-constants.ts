@@ -1,1 +1,3 @@
 export const MAX_REQUEST_BODY_BYTES = 64 * 1024;
+export const CHECK_TOTAL_BUDGET_MS = 20_000;
+export const CHECK_RESPONSE_BUDGET_MS = 23_000;

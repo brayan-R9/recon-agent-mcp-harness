@@ -68,6 +68,7 @@ describe("shared contracts", () => {
       title: "How we release",
       rules: [{
         id: "friday-signoff",
+        title: "Friday production releases need on-call sign-off",
         action: "release",
         environment: "production",
         days: ["friday"],
@@ -163,18 +164,33 @@ describe("shared contracts", () => {
         claims_approval: false
       },
       ruleIds: ["friday-signoff"],
-      facts: { day: "friday", commit: null, signoff: false },
+      facts: { day: "friday", commit: null, signoff: false, signoffResult: "none" },
       verdict: "coach",
       response: { explanation: "Friday releases need on-call sign-off." },
       degraded: false,
       steps: [{ name: "intent", ok: true, ms: 5, detail: "mock" }],
       usage: { inputTokens: 12, outputTokens: 8, costUsd: 0 },
+      modelCalls: [],
       turns: []
     };
 
     expect(TraceRecordSchema.safeParse(record).success).toBe(true);
-    expect(CasesResponseSchema.safeParse([record]).success).toBe(true);
+    expect(CasesResponseSchema.safeParse([{
+      ...record,
+      rule: {
+        title: "Friday production releases need on-call sign-off",
+        days: ["friday"],
+        environment: "production",
+        requires: "oncall_signoff"
+      },
+      policySource: {
+        pageId: "releases",
+        title: "How we release",
+        sentence: "On Fridays, get a sign-off from the on-call engineer before merging."
+      }
+    }]).success).toBe(true);
     const { response: _response, ...recordWithoutResponse } = record;
-    expect(TraceRecordSchema.safeParse(recordWithoutResponse).success).toBe(false);
+    const { intent: _intent, ...recordWithoutIntent } = recordWithoutResponse;
+    expect(TraceRecordSchema.safeParse(recordWithoutIntent).success).toBe(true);
   });
 });

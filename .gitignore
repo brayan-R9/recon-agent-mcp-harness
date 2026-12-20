@@ -2,3 +2,5 @@
 node_modules/
 dist/
 .next/
+evals/results/
+*.tsbuildinfo

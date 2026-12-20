@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { ErrorResponseSchema } from "@recon/shared";
 import { createCoreApp } from "./app.js";
 import type { ReconEnvironment } from "./paths.js";
+import { redactSecrets } from "./trace.js";
 
 const HOST = "127.0.0.1";
 const DEFAULT_PORT = 4317;
@@ -77,7 +78,7 @@ function readPort(environment: ReconEnvironment): number {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   void startCoreServer().catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
-    console.error(`[recon] ${message}`);
+    console.error(`[recon] ${redactSecrets(message)}`);
     process.exitCode = 1;
   });
 }

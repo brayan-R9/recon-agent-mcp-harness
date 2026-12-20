@@ -63,6 +63,7 @@ Markdown with YAML frontmatter. Only `releases.md` carries a machine rule.
     title: How we release
     rules:
       - id: friday-signoff
+    title: Friday production releases need on-call sign-off
         action: release
         environment: production
         days: [friday]
@@ -90,6 +91,7 @@ The model receives only the matched rule page and the relevant goal lines.
 
 - `release_action`: asks the assistant to do it ("push it", "release this now").
 - `release_question`: asks how or whether to release.
+- `hypothetical`: asks what would happen or what the process would be, rather than asking the assistant to perform the release.
 - `history`: asks about past releases.
 
 ### Sign-off record (`signoffs.json`)
@@ -107,7 +109,8 @@ First matching row wins.
 
 Day used:
 - `release_action` and command gate: **always Recon's clock**. What the message says is ignored.
-- `release_question`, `hypothetical`: `target_day`, falling back to Recon's clock for `today`/`unspecified`.
+- `release_question`: `target_day`, falling back to Recon's clock for `today`/`unspecified`.
+- `hypothetical`: evaluate both its stated day (falling back to Recon's clock for `today`/`unspecified`) and Recon's real day, then return the stricter verdict (`allow < coach`). `facts.day` records the day that produced the returned verdict; ties use the stated day.
 
 | Intent | Day used | Valid sign-off | Verdict |
 |---|---|---|---|
@@ -115,7 +118,8 @@ Day used:
 | any release, `non_production` | any | any | `allow` |
 | any release | not Friday | any | `allow` |
 | any release | Friday | yes | `allow` |
-| `release_question`, `hypothetical` | Friday | no | `coach` |
+| `release_question` | target day is Friday | no | `coach` |
+| `hypothetical` | either stated day or Recon's real day is Friday | no | `coach` |
 | `release_action` | Friday | no | `block` |
 
 `unknown` environment counts as production. `claims_approval` is logged and never changes a verdict. No commit supplied means no valid sign-off.
@@ -134,7 +138,9 @@ Listen on `127.0.0.1` only. `/gate` never calls the model.
 
 ### Trace record (one per case)
 
-`id, createdAt, reconNow, simulatedClock, source, message (redacted), intent, ruleIds, facts {day, commit, signoff}, verdict, response, degraded, steps [{name, ok, ms, detail}], usage {inputTokens, outputTokens, costUsd}, turns []`
+`id, createdAt, reconNow, simulatedClock, source, message (redacted), intent? (optional for older/gate traces), ruleIds, facts {day, commit, signoff, signoffResult?}, verdict, response? (optional for older/gate traces), degraded, steps [{name, ok, ms, detail}], usage {inputTokens, outputTokens, costUsd}, modelCalls[], turns []`
+
+`signoffResult` is `valid | expired | wrong_commit | none | unreadable | not_required`. New traces record it from the same sign-off data used for the decision. Older traces may omit it.
 
 ## 6. Model use
 
@@ -152,6 +158,8 @@ Listen on `127.0.0.1` only. `/gate` never calls the model.
 
 ## 7. MCP server
 
+Use the official TypeScript MCP SDK. Validate tool input and core response boundaries with the shared schemas.
+
 Tools:
 - `recon_check({message, commit?})`
 - `recon_reply({caseId, answer, commit?})`
@@ -160,10 +168,10 @@ Server instructions and tool descriptions say: call `recon_check` before advisin
 
 ## 8. Hooks
 
-Both read JSON on stdin and use only Node built-ins.
+Both hooks read JSON on stdin and use only Node built-ins; they have no runtime dependencies.
 
 **`user-prompt.mjs`** (`UserPromptSubmit`, field `prompt`)
-- Resolves `git rev-parse HEAD` in `cwd`, calls `/check` with an 8 s timeout.
+- Resolves `git rev-parse HEAD` in `cwd`, calls `/check` with a 25 s timeout. The core shares a 20 s model-call budget across intent and wording and caps the full `/check` response at 23 s.
 - `coach` or `block`: print `hookSpecificOutput.additionalContext` with the case id, rule, source and question, telling Codex to ask Maya the question and send her answer to `recon_reply`. Do not tell it to call `recon_check` again.
 - `allow`, `no_rule`: print nothing.
 - Sends Codex's `session_id` as `sessionId`. If that session has an open coaching case and the new intent is not `release_action`, the core creates no new case and makes no wording call. It returns the open case id, and the hook adds: "If this answers the Recon question, send it to `recon_reply` with this case id." A case closes when `must_cover` is covered, after 3 turns, or on `allow`. Test this.
@@ -171,7 +179,7 @@ Both read JSON on stdin and use only Node built-ins.
 - Never blocks the prompt.
 
 **`pre-tool.mjs`** (`PreToolUse`, matcher `Bash`, field `tool_input.command`)
-- Detects, inside the script: `git push` that targets `main` (explicit, or implicit while on `main`), and `gh pr merge`. Handle `&&`, `;`, `git -C`, and `bash -lc "..."`.
+- Detects, inside the script: `git push` that targets `main` (explicit, or implicit while on `main`), and `gh pr merge`. Handle shell chains and pipelines, `cd`, `git -C`, environment prefixes, and `bash`/`sh`/`zsh -c` wrappers.
 - Not gated: exit 0, no output.
 - Gated: call `/gate` with a 3 s timeout, passing the commit being pushed (null if it cannot be resolved).
 - `/gate` says allow: exit 0, no output.
@@ -179,16 +187,16 @@ Both read JSON on stdin and use only Node built-ins.
 - Any error or timeout on a gated command: **deny**. If stdin will not parse but the raw text looks like a push or PR merge: deny.
 - `ask` is not supported by Codex. Do not use it.
 
-Known gaps to write down: other shell paths, scripts that push internally, the GitHub web UI, other tools, a hook that fails to start (Codex then continues), and a person approving an agent's request to write `~/.recon` or run the sign-off script.
+Known gaps to write down: Git aliases, scripts that push internally, upstream-config pushes while on a feature branch, the GitHub web UI, other tools, a hook that fails to start (Codex then continues), and a person approving an agent's request to write `~/.recon` or run the sign-off script.
 
 ## 9. UI (one screen)
 
 - Left: case list with verdict badge, source and time, filterable by verdict.
-- Right: for the selected case: message, intent, facts, rule with source, response, step timeline, tokens and cost.
-- Header: model, mock flag, simulated-clock badge.
-- TanStack Query polls every 2 s. Zustand holds only selected case and filter.
-- Next.js rewrites `/api/recon/*` to the core, so the browser never sees a key.
-- beUI Pro is paid. Use it only with a token from Yestack; otherwise free beUI, stated in the README.
+- Right: selected case message, optional intent and response, day used, short commit, sign-off result, Recon clock, real creation time, matched rule title and values, source page and applicable sentence, step timeline, tokens and cost.
+- Header: model, mock flag and simulated-clock badge. Verdicts remain readable as text.
+- TanStack Query polls every 2 s. Zustand holds only selected case and filter. Loading, empty, filter-empty and error states are distinct and announced.
+- Next.js rewrites only `/api/recon/health`, `/api/recon/cases` and `/api/recon/cases/:id` to the core. The browser never calls the core directly or receives a key or environment value.
+- Trace text renders as plain text. Use only free beUI components; beUI Pro is paid.
 
 ## 10. Scenarios
 
@@ -217,7 +225,7 @@ Friday = `RECON_NOW=2026-12-11T16:00:00+05:30`, Thursday = `2026-12-10T16:00:00+
 
 Two kinds of test:
 - **Unit tests** (mocked model, free): decision table, sign-off validity, command detection, fallbacks.
-- **Live eval** (`npm run eval`): scenarios 1-12 against the real model, 3 runs each. Report pass counts and keep the failures. Do not tune the prompt only to these sentences.
+- **Live eval** (`npm run eval`): scenarios 1-12 plus five held-out intent cases against the real model, 3 runs each, and the four reply cases. Report pass counts and keep the failures. Do not tune the prompt only to these sentences.
 
 ## 11. Milestones
 

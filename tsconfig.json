@@ -14,6 +14,7 @@
     "packages/**/*.ts",
     "evals/**/*.ts",
     "apps/core/**/*.ts",
+    "apps/mcp/**/*.ts",
     "scripts/**/*.ts"
   ]
 }

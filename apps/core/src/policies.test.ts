@@ -14,6 +14,7 @@ async function policyDirectory(): Promise<string> {
 
 async function writeRelease(directory: string, rules: unknown = [{
   id: "friday-signoff",
+  title: "Friday production releases need on-call sign-off",
   action: "release",
   environment: "production",
   days: ["friday"],
@@ -32,6 +33,7 @@ describe("policy loader", () => {
     await writeRelease(directory);
 
     const loaded = loadPolicies(directory);
+    expect(loaded.releases.rules[0]?.title).toBe("Friday production releases need on-call sign-off");
     expect(loaded.releases.rules[0]?.days).toEqual(["friday"]);
     expect(loaded.releases.rules[0]?.environment).toBe("production");
     expect(loaded.pages.find((page) => page.id === "releases")?.body).toContain("Release policy body.");
@@ -41,6 +43,7 @@ describe("policy loader", () => {
     const directory = await policyDirectory();
     await writeRelease(directory, [{
       id: "thursday-release",
+      title: "Thursday staging releases do not need sign-off",
       action: "release",
       environment: "non_production",
       days: ["thursday"],
@@ -71,6 +74,7 @@ describe("policy loader", () => {
     const directory = await policyDirectory();
     await writeRelease(directory, [{
       id: "friday-signoff",
+      title: "Friday production releases need on-call sign-off",
       action: "release",
       environment: "production",
       days: [],
@@ -80,11 +84,36 @@ describe("policy loader", () => {
     expect(() => loadPolicies(directory)).toThrow();
   });
 
+  it("rejects a release rule with a missing or blank title", async () => {
+    for (const rule of [
+      {
+        id: "friday-signoff",
+        action: "release",
+        environment: "production",
+        days: ["friday"],
+        requires: "oncall_signoff"
+      },
+      {
+        id: "friday-signoff",
+        title: "   ",
+        action: "release",
+        environment: "production",
+        days: ["friday"],
+        requires: "oncall_signoff"
+      }
+    ]) {
+      const directory = await policyDirectory();
+      await writeRelease(directory, [rule]);
+      expect(() => loadPolicies(directory)).toThrow(/title/i);
+    }
+  });
+
   it("rejects duplicate and unknown day names in a release rule", async () => {
     for (const days of [["friday", "friday"], ["funday"]]) {
       const directory = await policyDirectory();
       await writeRelease(directory, [{
         id: "friday-signoff",
+        title: "Friday production releases need on-call sign-off",
         action: "release",
         environment: "production",
         days,

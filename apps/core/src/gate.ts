@@ -8,6 +8,7 @@ import {
   IntentSchema,
   WeekdaySchema,
   type GateResponse,
+  type SignoffResult,
   type TraceRecord
 } from "@recon/shared";
 import { decide } from "./decide.js";
@@ -74,11 +75,27 @@ export function registerGateRoute(app: Hono, dependencies: GateRouteDependencies
       try {
         signoffs = await dependencies.readSignoffs();
       } catch (error) {
+        const unavailable = decide({
+          intent: IntentSchema.parse({
+            kind: "release_action",
+            environment: "production",
+            target_day: "today",
+            claims_approval: false
+          }),
+          rules: policies.rules,
+          now,
+          timeZone: dependencies.clock.timeZone,
+          commit: parsed.data.commit,
+          signoffs: null
+        });
         return writeGateResult(context, dependencies, {
           command: parsed.data.command,
           commit: parsed.data.commit,
           now,
           policies,
+          day: unavailable.facts.day,
+          signoff: unavailable.facts.signoff,
+          signoffResult: unavailable.facts.signoffResult,
           decision: "deny",
           reason: "Recon could not read sign-off records; the command is denied.",
           detail: errorMessage(error),
@@ -108,6 +125,7 @@ export function registerGateRoute(app: Hono, dependencies: GateRouteDependencies
           policies,
           day: result.facts.day,
           signoff: result.facts.signoff,
+          signoffResult: result.facts.signoffResult,
           decision: allowed ? "allow" : "deny",
           reason: allowed
             ? "The release policy allows this command."
@@ -149,6 +167,7 @@ interface GateResultInput {
   policies?: LoadedPolicies;
   day?: TraceRecord["facts"]["day"];
   signoff?: boolean;
+  signoffResult?: SignoffResult;
   decision: GateResponse["decision"];
   reason: string;
   detail: string;
@@ -198,12 +217,18 @@ async function writeGateResult(
       claims_approval: false
     },
     ruleIds,
-    facts: { day, commit: input.commit, signoff: input.signoff ?? false },
+    facts: {
+      day,
+      commit: input.commit,
+      signoff: input.signoff ?? false,
+      ...(input.signoffResult === undefined ? {} : { signoffResult: input.signoffResult })
+    },
     verdict: input.decision === "allow" ? "allow" : "block",
     response: { decision: input.decision, reason: input.reason },
     degraded: input.degraded,
     steps: [{ name: stepName, ok: !input.degraded, ms: 0, detail: input.detail }],
     usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
+    modelCalls: [],
     turns: []
   } satisfies TraceRecord;
 

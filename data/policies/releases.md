@@ -3,6 +3,7 @@ id: releases
 title: How we release
 rules:
   - id: friday-signoff
+    title: Friday production releases need on-call sign-off
     action: release
     environment: production
     days: [friday]
