@@ -238,15 +238,5 @@ Two kinds of test:
 | 4 | OpenAI intent, wording, fallbacks | live eval run and recorded |
 | 5 | MCP server and hooks | Maya's flow works in Codex |
 | 6 | UI | a new case appears with its reasons |
-| 7 | README, video | a fresh clone runs from the README |
 
-Short on time: cut UI polish and `/reply` turns beyond one. Do not cut the command gate or tests.
 
-## 12. Submission
-
-README: the problem; the idea; what "control" means here (the model reads and explains, code decides); setup including hook trust; the demo; the other two layers; limits; what was tried and dropped (from `DECISIONS.md`); next steps (CI check, sign-off requests to on-call, wiki sync with rule owners, dispute a verdict, weekend releases, which the Friday rule does not cover).
-
-- **Safety (described):** redaction, access control, treating page and user text as data, retention of prompts.
-- **Behaviour (described):** tone, when to ask or tell, adapting to experience, measuring whether people improve.
-
-**Video, about 3 minutes:** Maya asks → Recon cites and asks → she answers → Codex tries the push → denied → a person records a sign-off → push allowed → UI shows why → state the limits.
